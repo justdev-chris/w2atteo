@@ -2,8 +2,7 @@ import requests
 import json
 import time
 
-# we r using openrouter for it so get a key
-API_KEY = "your-api-key-here"  # Get one from https://openrouter.ai/keys
+API_KEY = "your-api-key-here"
 
 class AIAgent:
     def __init__(self, name, system_prompt, model="meta-llama/llama-3.2-3b-instruct:free"):
@@ -14,47 +13,64 @@ class AIAgent:
     def respond(self, message):
         self.messages.append({"role": "user", "content": message})
         
-        response = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {API_KEY}",
-                "Content-Type": "application/json"
-            },
-            json={
-                "model": self.model,
-                "messages": self.messages
-            }
-        )
+        # Try different free models if one fails
+        models_to_try = [
+            "meta-llama/llama-3.2-3b-instruct:free",
+            "microsoft/phi-3-mini-128k-instruct:free",
+            "google/gemma-2-9b-it:free"
+        ]
         
-        if response.status_code == 200:
-            reply = response.json()['choices'][0]['message']['content']
-            self.messages.append({"role": "assistant", "content": reply})
-            return reply
-        else:
-            return f"Error: {response.status_code}"
+        for model in models_to_try:
+            try:
+                response = requests.post(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {API_KEY}",
+                        "Content-Type": "application/json"
+                    },
+                    json={
+                        "model": model,
+                        "messages": self.messages
+                    },
+                    timeout=30
+                )
+                
+                if response.status_code == 200:
+                    reply = response.json()['choices'][0]['message']['content']
+                    self.messages.append({"role": "assistant", "content": reply})
+                    return reply
+                elif response.status_code == 429:
+                    print(f"Rate limited on {model}, trying next...")
+                    time.sleep(2)
+                    continue
+                else:
+                    print(f"Error {response.status_code} on {model}")
+                    
+            except Exception as e:
+                print(f"Failed on {model}: {e}")
+                continue
+        
+        return "Error: Could not get response from any model"
 
-# Create two AIs
-ai1 = AIAgent("AI 1", "You're a curious scientist who asks questions.")
-ai2 = AIAgent("AI 2", "You're a thoughtful philosopher who gives deep answers.")
+# Create AIs
+ai1 = AIAgent("AI 1", "You're a curious scientist.")
+ai2 = AIAgent("AI 2", "You're a thoughtful philosopher.")
 
-# Start conversation
-topic = input("Enter a topic for them to discuss: ")
+# Simple conversation
+topic = input("Topic: ")
+print(f"\n--- {topic} ---\n")
 
-print(f"\n--- Conversation about: {topic} ---\n")
-
-message = topic
-for i in range(5):  # 5 exchanges
-    # AI 1 speaks
-    print(f"AI 1: ", end="")
-    response1 = ai1.respond(message)
-    print(response1)
-    time.sleep(1)
+msg = topic
+for i in range(3):  # Just 3 exchanges to avoid rate limits
+    print("AI 1: ", end="")
+    r1 = ai1.respond(msg)
+    print(r1)
+    time.sleep(2)
     
-    # AI 2 responds
-    print(f"AI 2: ", end="")
-    response2 = ai2.respond(response1)
-    print(response2)
-    time.sleep(1)
+    print("AI 2: ", end="")
+    r2 = ai2.respond(r1)
+    print(r2)
+    time.sleep(2)
     
-    message = response2
-    print("-" * 50)
+    msg = r2
+    print("-" * 30)
